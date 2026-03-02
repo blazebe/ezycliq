@@ -1,0 +1,33 @@
+import { HotelResponseDto } from './../dto/hotel-response.dto';
+import { HotelRequestDto } from "./../dto/hotel-request.dto";
+import { LoggerService } from "./../../../shared/logger/logger.service";
+import { SearchRequestParseUtils } from './../utils/search-request-parse.utils';
+import { LokaBookingFlowService } from './../../suppliers/loka/services/booking-flow.service';
+import { TbohBookingFlowService } from './../../suppliers/tboh/services/booking-flow.service';
+import { RthwkBookingFlowService } from './../../suppliers/rthwk/services/booking-flow.service';
+import { GteBookingFlowService } from './../../suppliers/gte/services/booking-flow.service';
+import { TmkBookingFlowService } from './../../suppliers/tmk/services/booking-flow.service';
+import { BookingRequestParseUtils } from './../utils/booking-request-parse.utils';
+import { TgBookingFlowService } from 'src/module/suppliers/tgx/services/booking-flow.service';
+import { MgbBookingFlowService } from './../../suppliers/mgb/services/booking-flow.service';
+export declare class HotelController {
+    private readonly loggerService;
+    private readonly searchRequestParseUtils;
+    private readonly bookingRequestParseUtils;
+    private readonly gteBookingFlowService;
+    private readonly lokaBookingFlowService;
+    private readonly tbohBookingFlowService;
+    private readonly rthwkBookingFlowService;
+    private readonly tgBookingFlowService;
+    private readonly tmkBookingFlowService;
+    private readonly mgbBookingFlowService;
+    constructor(loggerService: LoggerService, searchRequestParseUtils: SearchRequestParseUtils, bookingRequestParseUtils: BookingRequestParseUtils, gteBookingFlowService: GteBookingFlowService, lokaBookingFlowService: LokaBookingFlowService, tbohBookingFlowService: TbohBookingFlowService, rthwkBookingFlowService: RthwkBookingFlowService, tgBookingFlowService: TgBookingFlowService, tmkBookingFlowService: TmkBookingFlowService, mgbBookingFlowService: MgbBookingFlowService);
+    private getSupplierService;
+    hotelSearch(commonRequest: HotelRequestDto, supplierCode: string, clientCode?: string, accessCode?: string): Promise<HotelResponseDto>;
+    hotelReview(commonRequest: HotelRequestDto, supplierCode: string, clientCode?: string, accessCode?: string): Promise<HotelResponseDto>;
+    hotelPreBooking(commonRequest: HotelRequestDto, supplierCode: string, clientCode?: string, accessCode?: string): Promise<HotelResponseDto>;
+    hotelBooking(commonRequest: HotelRequestDto, supplierCode: string, clientCode?: string, accessCode?: string): Promise<HotelResponseDto>;
+    hotelBookingDetails(commonRequest: HotelRequestDto, supplierCode: string, clientCode?: string, accessCode?: string): Promise<HotelResponseDto>;
+    hotelCancellationCharge(commonRequest: HotelRequestDto, supplierCode: string, clientCode?: string, accessCode?: string): Promise<HotelResponseDto>;
+    hotelCancellation(commonRequest: HotelRequestDto, supplierCode: string, clientCode?: string, accessCode?: string): Promise<HotelResponseDto>;
+}

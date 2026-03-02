@@ -1,0 +1,36 @@
+import { LoggerService } from '../../../shared/logger/logger.service';
+import { GteDownloadService } from '../gte/services/download.service';
+import { LokaDownloadService } from '../loka/services/download.service';
+import { RfoxDownloadService } from '../rfox/services/download.service';
+import { Response } from 'express';
+import { RthwkDownloadService } from '../rthwk/services/download.service';
+import { TbohDownloadService } from '../tboh/services/download.service';
+import { TmkDownloadService } from './../tmk/services/download.service';
+import { TgDownloadService } from '../tgx/services/download.service';
+import { MgbDownloadService } from './../mgb/services/download.service';
+import { HbDownloadService } from '../hb/services/download.service';
+import { NstDownloadService } from '../nst/services/download.service';
+import { HsnDownloadService } from '../hsn/services/download.service';
+export declare class SupplierDownloadController {
+    private readonly loggerService;
+    private readonly rfoxDownloadService;
+    private readonly gteDownloadService;
+    private readonly lokaDownloadService;
+    private readonly rthwkDownloadService;
+    private readonly tbohDownloadService;
+    private readonly tgDownloadService;
+    private readonly tmkDownloadService;
+    private readonly mgbDownloadService;
+    private readonly hbDownloadService;
+    private readonly nstDownloadService;
+    private readonly hsnDownloadService;
+    constructor(loggerService: LoggerService, rfoxDownloadService: RfoxDownloadService, gteDownloadService: GteDownloadService, lokaDownloadService: LokaDownloadService, rthwkDownloadService: RthwkDownloadService, tbohDownloadService: TbohDownloadService, tgDownloadService: TgDownloadService, tmkDownloadService: TmkDownloadService, mgbDownloadService: MgbDownloadService, hbDownloadService: HbDownloadService, nstDownloadService: NstDownloadService, hsnDownloadService: HsnDownloadService);
+    private activeDownloadControllers;
+    private getTaskKey;
+    private getSupplierService;
+    cancelDownload(res: Response, supplierCode: string, clientCode?: string, accessCode?: string): Promise<Response<any, Record<string, any>>>;
+    private attachAbortResponse;
+    downloadCountries(supplierCode: string, res: Response, clientCode?: string, accessCode?: string): Promise<Response<any, Record<string, any>> | undefined>;
+    downloadCity(supplierCode: string, res: Response, clientCode?: string, accessCode?: string): Promise<Response<any, Record<string, any>> | undefined>;
+    downloadHotel(supplierCode: string, res: Response, clientCode?: string, accessCode?: string): Promise<Response<any, Record<string, any>> | undefined>;
+}

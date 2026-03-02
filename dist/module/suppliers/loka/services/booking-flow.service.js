@@ -1,0 +1,187 @@
+"use strict";
+var __decorate = (this && this.__decorate) || function (decorators, target, key, desc) {
+    var c = arguments.length, r = c < 3 ? target : desc === null ? desc = Object.getOwnPropertyDescriptor(target, key) : desc, d;
+    if (typeof Reflect === "object" && typeof Reflect.decorate === "function") r = Reflect.decorate(decorators, target, key, desc);
+    else for (var i = decorators.length - 1; i >= 0; i--) if (d = decorators[i]) r = (c < 3 ? d(r) : c > 3 ? d(target, key, r) : d(target, key)) || r;
+    return c > 3 && r && Object.defineProperty(target, key, r), r;
+};
+var __metadata = (this && this.__metadata) || function (k, v) {
+    if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
+};
+var __param = (this && this.__param) || function (paramIndex, decorator) {
+    return function (target, key) { decorator(target, key, paramIndex); }
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.LokaBookingFlowService = void 0;
+const token_service_1 = require("./token.service");
+const hotel_search_response_maper_1 = require("../utils/hotel-search-response.maper");
+const build_supplier_request_utils_1 = require("../utils/build-supplier-request.utils");
+const common_1 = require("@nestjs/common");
+const third_party_api_utils_1 = require("../../../../common/utils/third-party-api-utils");
+const logger_service_1 = require("../../../../shared/logger/logger.service");
+const search_request_parse_utils_1 = require("./../../../hotel/utils/search-request-parse.utils");
+const batch_utils_1 = require("../../../../common/utils/batch-utils");
+const retrieval_service_1 = require("./retrieval.service");
+const app_constants_1 = require("../../../../common/constants/app.constants");
+const is_search_log_enabled_1 = require("./../../../../common/utils/is-search-log-enabled");
+let LokaBookingFlowService = class LokaBookingFlowService {
+    databaseService;
+    loggerService;
+    searchRequestParseUtils;
+    tokenService;
+    lokaRetrievalService;
+    constructor(databaseService, loggerService, searchRequestParseUtils, tokenService, lokaRetrievalService) {
+        this.databaseService = databaseService;
+        this.loggerService = loggerService;
+        this.searchRequestParseUtils = searchRequestParseUtils;
+        this.tokenService = tokenService;
+        this.lokaRetrievalService = lokaRetrievalService;
+    }
+    async hotelSearch(searchCriteria, supplierCode, clientCode) {
+        this.loggerService.log("Starting Hotel Availability Search Process...");
+        try {
+            const supplierConfig = searchCriteria?.Supplier?.Credentials;
+            const hotelCodes = await this.searchRequestParseUtils.getHotelCodes(supplierCode, searchCriteria);
+            if (!hotelCodes || !hotelCodes?.length) {
+                this.loggerService.warn("No hotel codes are found for this city");
+                return null;
+            }
+            const commonConfigDoc = await this.databaseService.getConfigDocs();
+            if (!commonConfigDoc || !commonConfigDoc?.SEARCH_HOTEL_BATCH_SIZE) {
+                this.loggerService.warn(`Search Hotel Batch Size not present in Config collection.`);
+                return null;
+            }
+            const hotelCodesBatch = await (0, batch_utils_1.batchdata)(hotelCodes, Number(commonConfigDoc?.SEARCH_HOTEL_BATCH_SIZE));
+            this.loggerService.log(`Created ${hotelCodesBatch?.length} hotel code batches`);
+            const authToken = await this.tokenService.fetchToken(supplierCode, clientCode);
+            if (!authToken || !authToken?.access_token) {
+                this.loggerService.warn(`Error Occured while Access Token generation`);
+                return null;
+            }
+            this.loggerService.log(`Token received successfully`);
+            const supplierConfigDocs = await this.databaseService.getConfigDocs(supplierCode);
+            if (!supplierConfigDocs || !supplierConfigDocs?.SEARCH_URL || !supplierConfigDocs?.SEARCH_TIMEOUT || !supplierConfigDocs?.LANG_CODE) {
+                this.loggerService.warn(`Search Configuration doesnt exists for this supplier.`);
+                return null;
+            }
+            const enabledLog = (0, is_search_log_enabled_1.isSearchLogEnabled)(supplierConfigDocs?.SEARCH_LOG_FOR_CLIENT, clientCode);
+            this.loggerService.log(`Building Supplier Request to Search Available Hotels.`);
+            const supplierRequests = hotelCodesBatch.map((hotelBatch, i) => {
+                const supplierRequestUrl = (0, build_supplier_request_utils_1.buildSupplierSearchRequest)(supplierConfigDocs?.SEARCH_URL, searchCriteria, hotelBatch, supplierConfig, supplierConfigDocs?.LANG_CODE);
+                this.loggerService.debug(`Supplier Request: `, supplierRequestUrl);
+                return (0, third_party_api_utils_1.fetchDataFromUrl)({
+                    url: supplierRequestUrl,
+                    method: "GET",
+                    data: {},
+                    timeout: Number(supplierConfigDocs?.SEARCH_TIMEOUT) * 1000,
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Accept-Encoding": "gzip, deflate",
+                        Accept: "application/json",
+                        Authorization: authToken?.access_token,
+                    },
+                });
+            });
+            const startTime = Date.now();
+            this.loggerService.debug(`Starting parallel fetch: Supplier Response + Hotel Static Data`);
+            const [supplierResults, hotelStaticData] = await Promise.all([
+                (async () => {
+                    const supplierStart = Date.now();
+                    this.loggerService.debug(`Resolving Supplier Responses started`);
+                    const results = await Promise.allSettled(supplierRequests);
+                    const supplierEnd = Date.now();
+                    this.loggerService.debug(`Resolving Supplier Responses finished in ${supplierEnd - supplierStart}ms`);
+                    return results;
+                })(),
+                (async () => {
+                    const staticStart = Date.now();
+                    this.loggerService.debug(`Fetching Hotel static data started`);
+                    const staticData = await this.lokaRetrievalService.getHotelsByHotelCodes(supplierCode, hotelCodes);
+                    const staticEnd = Date.now();
+                    this.loggerService.debug(`Fetching Hotel static data finished in ${staticEnd - staticStart}ms`);
+                    return staticData;
+                })()
+            ]);
+            const endTime = Date.now();
+            this.loggerService.debug(`Both parallel async task completed in ${endTime - startTime}ms`);
+            if (enabledLog)
+                this.loggerService.log(`Supplier Response: `, supplierResults);
+            if (!hotelStaticData || !hotelStaticData?.length) {
+                this.loggerService.warn("Hotel Static Data Not found for this city..");
+                return null;
+            }
+            supplierResults.filter((r) => r.status === "rejected").forEach((r, index) => {
+                this.loggerService.warn(`Batch ${index + 1} failed: ${r.reason?.message}`);
+            });
+            const supplierResponse = supplierResults.filter((r) => r.status === "fulfilled").map((r) => r.value);
+            if (!supplierResponse || !supplierResponse?.length) {
+                this.loggerService.warn("Error Occured in supplier response.");
+                return null;
+            }
+            const hotelList = [];
+            supplierResponse?.forEach((res, index) => {
+                if (res?.error != null)
+                    this.loggerService.warn(`Error occured while Getting Supplier Response for the chunk request :  ${index + 1}.`);
+                else if (!res?.data?.length)
+                    this.loggerService.warn(`No Hotels Available in the supplier Response for the ${index + 1} chunk of request.`);
+                else
+                    hotelList.push(...res?.data);
+            });
+            if (!hotelList?.length) {
+                this.loggerService.warn("No hotels available in supplier responses for all batches.");
+                return null;
+            }
+            this.loggerService.log(`Supplier Response Got Successfully for all the chunk requests.`);
+            this.loggerService.log(`Total Supplier Hotel Response: ${hotelList?.length}`);
+            this.loggerService.log(`Building Common Response..`);
+            const countryCode = searchCriteria.Supplier.CountryCode;
+            const response = (0, hotel_search_response_maper_1.mapToCommonResponse)(hotelList, supplierConfig, hotelStaticData, countryCode, this.loggerService);
+            if (!response || !response?.length) {
+                this.loggerService.warn(`There are no any hotels are available for this search request.`);
+                return null;
+            }
+            this.loggerService.log(`HOTEL-API Total Hotels in Search Response: ${response?.length}`);
+            return response;
+        }
+        catch (error) {
+            if (error instanceof common_1.HttpException)
+                throw error;
+            this.loggerService.error(`Error occurred in hotelSearch: ${error.message || error}`);
+            return null;
+        }
+    }
+    async hotelReview(searchCriteria, supplierCode) {
+        this.loggerService.warn(`This method is not defined for supplier : ${supplierCode}`);
+        throw new common_1.HttpException(`This method is not defined for supplier : ${supplierCode}`, 400);
+    }
+    async hotelPreBooking(searchCriteria, supplierCode) {
+        this.loggerService.warn(`This method is not defined for supplier : ${supplierCode}`);
+        throw new common_1.HttpException(`This method is not defined for supplier : ${supplierCode}`, 400);
+    }
+    async hotelBooking(searchCriteria, supplierCode) {
+        this.loggerService.warn(`This method is not defined for supplier : ${supplierCode}`);
+        throw new common_1.HttpException(`This method is not defined for supplier : ${supplierCode}`, 400);
+    }
+    async hotelCancellation(searchCriteria, supplierCode) {
+        this.loggerService.warn(`This method is not defined for supplier : ${supplierCode}`);
+        throw new common_1.HttpException(`This method is not defined for supplier : ${supplierCode}`, 400);
+    }
+    async hotelBookingDetails(searchCriteria, supplierCode) {
+        this.loggerService.warn(`This method is not defined for supplier : ${supplierCode}`);
+        throw new common_1.HttpException(`This method is not defined for supplier : ${supplierCode}`, 400);
+    }
+    async hotelCancellationCharge(searchCriteria, supplierCode) {
+        this.loggerService.warn(`This method is not defined for supplier : ${supplierCode}`);
+        throw new common_1.HttpException(`This method is not defined for supplier : ${supplierCode}`, 400);
+    }
+};
+exports.LokaBookingFlowService = LokaBookingFlowService;
+exports.LokaBookingFlowService = LokaBookingFlowService = __decorate([
+    (0, common_1.Injectable)(),
+    __param(0, (0, common_1.Inject)(app_constants_1.DATABASE_SERVICE)),
+    __metadata("design:paramtypes", [Object, logger_service_1.LoggerService,
+        search_request_parse_utils_1.SearchRequestParseUtils,
+        token_service_1.TokenService,
+        retrieval_service_1.LokaRetrievalService])
+], LokaBookingFlowService);
+//# sourceMappingURL=booking-flow.service.js.map
